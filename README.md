@@ -233,4 +233,24 @@ MGR_PROJECT_ROOT="$PWD" vendor/bin/phpstan analyse -c vendor/ixaya/manager-modul
 
 Both were measured green on PHP 8.3.32, PHPUnit 12.5.48, PHPStan 2.x and
 MariaDB 11.4.4 (`pdo/mysql`): `OK (14 tests, 78 assertions)` and `[OK] No
-errors`, with `php-cs-fixer` reporting 0 of 11 files to fix.
+errors`, with `php-cs-fixer` reporting 0 of 11 files to fix. The same suite is
+green on PostgreSQL 19 through the native `postgre` driver, and `migrate`
+creates the table there too.
+
+## Engines and the session driver
+
+The module's own DDL goes through `MGR_Migration_builder`, so `user_session` is
+the same table on MariaDB, MySQL and PostgreSQL (a `TIMESTAMPTZ` there instead
+of `TIMESTAMP`).
+
+What it cannot fix is the framework's own `ci_sessions`: `Manager_session`
+declares `data` as `MgrFieldType::Blob`, which is `BYTEA` on PostgreSQL, while
+`Session_database_driver` writes base64 in a text-shaped column whenever the
+platform is `postgre` or `pdo_pgsql`. Measured on PostgreSQL 19: the sign-in
+succeeds and the next request dies with *"session_start(): Failed to decode
+session object. Session has been destroyed"*.
+
+So on PostgreSQL, run the project with `CF_SESS_DRIVER=files` (or `redis`) until
+that migration is corrected; on MariaDB/MySQL the `database` driver is fine.
+This module never writes `ci_sessions` itself — it only deletes a row when a
+session is revoked — so it behaves the same either way.
