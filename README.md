@@ -20,16 +20,16 @@ others.
 
 | Path | What it is |
 |---|---|
-| `sessions/module.json` | the manifest: contract v1 fields and the `user_session` table |
-| `sessions/config/sessions.php` | every setting, resolved from `SESSIONS_*` environment variables |
-| `sessions/migrations/default/20261216000000_Sessions_user_session.php` | `user_session`, with its own `down()` |
-| `sessions/models/User_session.php` | the rows: reads, the touch stamp, revocation, purge |
-| `sessions/libraries/Sessions_lib.php` | the rules: record a sign-in, list, revoke one, revoke the others, purge |
-| `sessions/libraries/Sessions_device.php` | user agent → "Chrome on macOS" / "Unknown browser" |
-| `sessions/controllers/api/Sessions.php` | `/sessions/api/sessions…` |
-| `sessions/controllers/Tools.php` | `sessions/tools/prune` |
-| `sessions/hooks/Sessions_touch.php` | the `post_controller_constructor` hook that keeps `last_seen_at` fresh |
-| `sessions/tests/` | the rules and the labels, run against a booted project |
+| `module.json` | the manifest: contract v1 fields and the `user_session` table |
+| `config/sessions.php` | every setting, resolved from `SESSIONS_*` environment variables |
+| `migrations/default/20261216000000_Sessions_user_session.php` | `user_session`, with its own `down()` |
+| `models/User_session.php` | the rows: reads, the touch stamp, revocation, purge |
+| `libraries/Sessions_lib.php` | the rules: record a sign-in, list, revoke one, revoke the others, purge |
+| `libraries/Sessions_device.php` | user agent → "Chrome on macOS" / "Unknown browser" |
+| `controllers/api/Sessions.php` | `/sessions/api/sessions…` |
+| `controllers/Tools.php` | `sessions/tools/prune` |
+| `hooks/Sessions_touch.php` | the `post_controller_constructor` hook that keeps `last_seen_at` fresh |
+| `tests/` | the rules and the labels, run against a booted project |
 | `LICENSE` | MIT, Copyright (c) 2026 Ixaya |
 
 ## Install
@@ -38,21 +38,24 @@ others.
 composer require ixaya/manager-module-sessions
 ```
 
-The package is a container: the module lives in its `sessions/` directory, so
-`module.json`'s `name` matches the directory the loader reads whatever path
-Composer installs it at. `vendor/` is not one of MX's module locations, so the
-project adds it:
+The package **is** the module: `module.json` sits at the root of what Composer
+installs, beside `controllers/`, and the name it declares is the module's. The
+install lands in `vendor/`, which is not one of Manager's module locations, so
+the project exposes it as one — the last segment of the path names the module:
 
-```php
-// application/config/config.php
-$config['modules_locations'][dirname(FCPATH) . '/vendor/ixaya/manager-module-sessions/sessions/'] = '../../vendor/ixaya/manager-module-sessions/sessions/';
+```bash
+ln -sfn ../../vendor/ixaya/manager-module-sessions application/modules/sessions
 ```
 
-The location's offset is relative to `APPPATH . 'controllers/'` — that
-`'../../vendor/…'` is what makes the controller resolve. With `'../vendor/…'`
-the module is found but every route answers 404 without a log line.
+A `modules_locations` entry keyed on `vendor/ixaya/manager-module-sessions/`
+does **not** work: the loader takes the module name from that last segment, so
+such an entry is a module called `manager-module-sessions` and every
+`sessions/…` library and route answers *"Unable to load the requested class"*.
+Measured both ways; the link is what resolves.
 
-Then create the table:
+`application/modules/` is a module location already, so no config file changes:
+the link's target is relative to the directory the link lives in, and CI reads
+the module there as `sessions`. Then create the table:
 
 ```bash
 bin/cli_run.sh manager/tools/migrate
@@ -73,15 +76,11 @@ $hook['post_controller_constructor'][] = [
 ];
 ```
 
-`filepath` is relative to `APPPATH` — CI prepends it. A vendor install has no
-`application/modules/sessions/`, so the entry names the package instead:
-
-```php
-'filepath' => '../vendor/ixaya/manager-module-sessions/sessions/hooks/',
-```
-
-A path that does not resolve is a hook CI silently skips: no error, no expiry
-stamp.
+`filepath` is relative to `APPPATH` — CI prepends it. With the install link in
+place that path resolves through `application/modules/sessions/` to
+`vendor/ixaya/manager-module-sessions/hooks/`, so the entry above is the one to
+use; there is nothing package-specific to write. A path that does not resolve is
+a hook CI silently skips: no error, no expiry stamp.
 
 **2. The session library.** The module's endpoints answer for the browser's own
 session, so the project must have one: autoload it (`$autoload['libraries'] =
@@ -227,8 +226,8 @@ The suite needs a project that has the module installed — the framework boots
 there and the database is that project's test database:
 
 ```bash
-MGR_PROJECT_ROOT="$PWD" vendor/bin/phpunit -c vendor/ixaya/manager-module-sessions/sessions/phpunit.xml
-MGR_PROJECT_ROOT="$PWD" vendor/bin/phpstan analyse -c vendor/ixaya/manager-module-sessions/sessions/phpstan.neon
+MGR_PROJECT_ROOT="$PWD" vendor/bin/phpunit -c vendor/ixaya/manager-module-sessions/phpunit.xml
+MGR_PROJECT_ROOT="$PWD" vendor/bin/phpstan analyse -c vendor/ixaya/manager-module-sessions/phpstan.neon
 ```
 
 Both were measured green on PHP 8.3.32, PHPUnit 12.5.48, PHPStan 2.x and
@@ -236,6 +235,10 @@ MariaDB 11.4.4 (`pdo/mysql`): `OK (14 tests, 78 assertions)` and `[OK] No
 errors`, with `php-cs-fixer` reporting 0 of 11 files to fix. The same suite is
 green on PostgreSQL 19 through the native `postgre` driver, and `migrate`
 creates the table there too.
+
+Re-measured for 0.2.0, with the module at the root of the package, on PHP 8.3.32
+and PostgreSQL 19: same `OK (14 tests, 78 assertions)` and `[OK] No errors`,
+with `migrate` discovering the module through the install link.
 
 ## Engines and the session driver
 
